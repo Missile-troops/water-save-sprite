@@ -92,10 +92,12 @@
     </div>
 
     <script>
-        // 后端代理接口地址，部署后无需修改
+        // 后端代理接口地址，无需修改
         const API_URL = "/api/chat";
         // 全局对话历史，实现多轮上下文记忆
         let historyMessages = [];
+        // 全局loading节点变量，解决removeChild报错
+        let loadingDiv = null;
 
         async function sendMessage() {
             const inputDom = document.getElementById('user-input');
@@ -117,15 +119,15 @@
                 content: userContent
             });
 
-            // 3. 渲染加载状态
-            const loadingDiv = document.createElement('div');
+            // 3. 渲染加载状态，保存节点到全局变量
+            loadingDiv = document.createElement('div');
             loadingDiv.className = 'message bot-message';
             loadingDiv.textContent = '正在思考中...';
             chatBoxDom.appendChild(loadingDiv);
             chatBoxDom.scrollTop = chatBoxDom.scrollHeight;
 
             try {
-                // 4. 调用后端代理接口，无跨域、不暴露密钥
+                // 4. 调用后端代理接口
                 const res = await fetch(API_URL, {
                     method: 'POST',
                     headers: {
@@ -137,8 +139,25 @@
                 });
 
                 const data = await res.json();
-                // 5. 移除加载状态，渲染智能体回复
-                chatBoxDom.removeChild(loadingDiv);
+                console.log("后端返回结果：", data);
+
+                // 5. 移除加载状态（先判断节点是否存在，解决报错）
+                if (loadingDiv && loadingDiv.parentNode === chatBoxDom) {
+                    chatBoxDom.removeChild(loadingDiv);
+                }
+
+                // 接口调用失败，提示错误
+                if (!res.ok) {
+                    const errorDiv = document.createElement('div');
+                    errorDiv.className = 'message bot-message';
+                    errorDiv.textContent = `请求失败：${data.error || '请稍后再试'}`;
+                    chatBoxDom.appendChild(errorDiv);
+                    chatBoxDom.scrollTop = chatBoxDom.scrollHeight;
+                    historyMessages.pop();
+                    return;
+                }
+
+                // 6. 渲染智能体回复
                 const botReply = data.choices[0].message.content;
                 const botMsgDiv = document.createElement('div');
                 botMsgDiv.className = 'message bot-message';
@@ -146,7 +165,7 @@
                 chatBoxDom.appendChild(botMsgDiv);
                 chatBoxDom.scrollTop = chatBoxDom.scrollHeight;
 
-                // 6. 将AI回复加入对话历史，实现多轮记忆
+                // 7. 将AI回复加入对话历史
                 historyMessages.push({
                     role: 'assistant',
                     content: botReply
@@ -154,14 +173,16 @@
 
             } catch (err) {
                 // 错误处理
-                chatBoxDom.removeChild(loadingDiv);
-                console.error('接口请求失败，详细报错：', err);
+                console.error('接口请求失败：', err);
+                // 移除加载状态
+                if (loadingDiv && loadingDiv.parentNode === chatBoxDom) {
+                    chatBoxDom.removeChild(loadingDiv);
+                }
                 const errorDiv = document.createElement('div');
                 errorDiv.className = 'message bot-message';
                 errorDiv.textContent = '抱歉，请求出错了，请稍后再试~';
                 chatBoxDom.appendChild(errorDiv);
                 chatBoxDom.scrollTop = chatBoxDom.scrollHeight;
-                // 出错时移除本次用户消息，避免历史对话错乱
                 historyMessages.pop();
             }
         }
